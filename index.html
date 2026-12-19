@@ -1004,9 +1004,10 @@ function stepF(){
   use(-1);MM.f++}
 function adv(){ring[MM.f&63]={f:MM.f,s:snap()};stepF()}
 // ---- rollback core ----
+var KA=0; // keepalive: when stalled we must keep resending, or one lost/early packet deadlocks both players
 function tick(){
   if(rbTo!==null){const to=MM.f,r=ring[rbTo&63];if(rbTo<to&&r&&r.f===rbTo){load(r.s);MM.f=rbTo;while(MM.f<to)adv();N.rbs++;N.rbf+=to-rbTo;N.mx=Math.max(N.mx,to-rbTo)}rbTo=null}
-  if(MM.f-rc>MAXP)return false; // opponent too far behind: wait
+  if(MM.f-rc>MAXP){if(now()-KA>100){KA=now();send()}return false} // opponent too far behind: wait (and keep resending)
   IN[me][MM.f+LAG]=cap;cap=[];
   adv();
   if(MM.f%2===0)send();
@@ -1067,21 +1068,21 @@ function p2pJoin(code){
     }
     function asHost(){
       if(left)return;
-      ST('v2 · contacting matchmaking server…');peer=new Peer(hostId,CFG);
-      peer.on('open',id=>{myId=id;ST('v2 · you are the HOST of “'+code+'”. Waiting for opponent to join the same code…');ok()});
-      peer.on('connection',c=>{ST('v2 · opponent found, connecting…');if(conn&&conn.open){c.on('open',()=>c.close());return}wire(c);c.on('open',()=>ST('v2 · opponent connected! starting…'))});
+      ST('v3 · contacting matchmaking server…');peer=new Peer(hostId,CFG);
+      peer.on('open',id=>{myId=id;ST('v3 · you are the HOST of “'+code+'”. Waiting for opponent to join the same code…');ok()});
+      peer.on('connection',c=>{ST('v3 · opponent found, connecting…');if(conn&&conn.open){c.on('open',()=>c.close());return}wire(c);c.on('open',()=>ST('v3 · opponent connected! starting…'))});
       peer.on('error',e=>{
         if(e.type==='unavailable-id'){try{peer.destroy()}catch(_){}asGuest()}
-        else{ST('v2 · host error: '+(e.type||e));bad(e)}});
+        else{ST('v3 · host error: '+(e.type||e));bad(e)}});
     }
     function asGuest(){
       if(left)return;
-      ST('v2 · room exists, joining as guest…');peer=new Peer(undefined,CFG);
-      peer.on('open',id=>{myId=id;const c=peer.connect(hostId,{serialization:'json',reliable:false});wire(c);c.on('open',()=>ST('v2 · connected to host! starting…'));ST('v2 · connecting to host…');ok()});
+      ST('v3 · room exists, joining as guest…');peer=new Peer(undefined,CFG);
+      peer.on('open',id=>{myId=id;const c=peer.connect(hostId,{serialization:'json',reliable:true});wire(c);c.on('open',()=>ST('v3 · connected to host! starting…'));ST('v3 · connecting to host…');ok()});
       peer.on('error',e=>{
         if(e.type==='peer-unavailable'&&tries++<5&&!left){ // stale host id: wait, then try to become the host
           try{peer.destroy()}catch(_){}setTimeout(asHost,1500)}
-        else{ST('v2 · guest error: '+(e.type||e));bad(e)}});
+        else{ST('v3 · guest error: '+(e.type||e));bad(e)}});
     }
     asHost();
     setTimeout(()=>bad({code:'timeout'}),15000);
