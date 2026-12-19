@@ -1133,7 +1133,7 @@ function vsOv(mine){const w=VW(),h=VH(),X=x=>ox+x*sc,Y=y=>oy+y*sc;g.setTransform
   g.font='bold 13px system-ui,sans-serif';g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=3;
   const hd=(mine?'OFFENSE':'DEFENSE')+'   YOU '+PL[me].S.makes+' – '+PL[1-me].S.makes+' OPP';g.strokeText(hd,w/2,54);g.fillText(hd,w/2,54);
   g.font='10px system-ui,sans-serif';g.fillStyle=N.des!==null?'#ff6b6b':'rgba(255,255,255,.65)';
-  g.fillText(N.des!==null?'DESYNC at frame '+N.des:'ping '+Math.round(N.rtt)+' ms · rollbacks '+N.rbs+' · longest resim '+N.mx+' f · frame '+MM.f,w/2,h-6);
+  g.fillText(N.des!==null?'DESYNC at frame '+N.des:'v3 · ping '+Math.round(N.rtt)+' ms · rollbacks '+N.rbs+' · frame '+MM.f+' · got '+rc+(MM.f-rc>MAXP?' · WAITING FOR OPPONENT':' · running'),w/2,h-6);
   if(MM.over>=0){g.fillStyle='rgba(0,0,0,.6)';g.fillRect(0,h/2-40,w,80);g.font='bold 26px system-ui,sans-serif';g.fillStyle=MM.over===me?'#6bff8a':'#ff6b6b';g.fillText(MM.over===me?'YOU WIN':'YOU LOSE',w/2,h/2+9)}}
 // ---- lobby UI ----
 function ui(){
