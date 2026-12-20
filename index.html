@@ -162,7 +162,10 @@ function fakeBack(o){ // ability when gathered: the step happens, then you move 
 function dunk(){S.hasBall=false;S.mOn=false;S.fl={k:'shot',t:0,dur:.25,sx:HOOP.x,sy:HOOP.y,make:true,ox:0,dunk:true};S.shake=.5;S.vx=0;S.vy=0;say('Dunk')}
 const OFFDEF=true; // offense defender (set false to switch him off)
 const DEF={x:180,y:300}; // offense: a defender contesting our shot
-const conLvl=()=>OFFDEF?cLevel(S.x,S.y,HOOP,DEF.x,DEF.y,offLate()).lvl:-1;
+const conLvl=()=>{if(!OFFDEF)return -1;const late=offLate();
+  if(!VS||DEF.up)return cLevel(S.x,S.y,HOOP,DEF.x,DEF.y,late).lvl; // online: only a raised hand (jump, swipe, block, contest stick) bothers the shot fully
+  if(DEF.rh&&!late){const l=cLevel(S.x,S.y,HOOP,DEF.x,DEF.y,false).lvl;return l===2?-1:l} // just holding the reach hand: only before half meter, never the farthest level
+  return -1};
 const conRem=()=>{const l=conLvl();return (l<0?0:SHREM[l])+(S.lk||0)}; // same fixed amounts off our green as off the shooter's
 // momentum rules, shared by us on defense and by the defender on offense:
 //  - M is a vector built by pushing a "stick" (lux,luy,lmg). Pushing a new way ADDS momentum that way while whatever points elsewhere wears off,
@@ -204,7 +207,7 @@ function defMove(E,dt,ux,uy,mg,lux,luy,lmg){
   // COMMIT PAUSE (you on defense only): a big jump in target speed (standing -> moving, fast -> much slower, slow -> much faster)
   // makes him plant for a split second before he goes. E.lvl is the speed level he's settled at; it eases toward the target,
   // so only quick changes of HES_TH or more trigger it, gradual stick drifting doesn't.
-  if(E===S){const HES_TH=.4,HES_T=.12,HES_SLOW=.15,f=Math.min(1.3,mg*r.mult*nm);
+  if(E===S||(VS&&E===DEF)){const HES_TH=.4,HES_T=.12,HES_SLOW=.15,f=Math.min(1.3,mg*r.mult*nm);
     if(E.hold>0)E.hold-=dt;
     else if(f<.02)E.lvl=0;
     else{if(Math.abs(f-(E.lvl||0))>=HES_TH){E.hold=HES_T;E.lvl=f}else E.lvl+=(f-E.lvl)*Math.min(1,4*dt)}
@@ -535,9 +538,10 @@ function draw(){
   const hoopUnder=S.air>0||S.sj>0||(!!S.fl&&!!S.fl.dunk&&S.fl.t<S.fl.dur);let fb=null,fbHot=false;if(hoopUnder)hoop();
   const lift=(S.air>0?Math.sin(Math.PI*(1-S.air/.6))*14:0)+(S.sj>0?Math.sin(Math.PI*(1-S.sj/.55))*14:0)+(S.pf>0?Math.sin(Math.PI*(1-S.pf/.25))*4:0);
   if(OFFDEF){
-    if(S.hasBall&&!S.stolen)drawContest(S.x,S.y,HOOP,cLevel(S.x,S.y,HOOP,DEF.x,DEF.y,offLate())); // his contest zone around our shooter
+    if(S.hasBall&&!S.stolen){const c=cLevel(S.x,S.y,HOOP,DEF.x,DEF.y,offLate());drawContest(S.x,S.y,HOOP,VS?{lvl:conLvl(),late:c.late,circle:c.circle&&(DEF.up||!!DEF.rh)}:c)} // his contest zone around our shooter
+    const dlf=DEF.dj?Math.sin(Math.PI*Math.min(1,DEF.dj.t/.5))*14*(DEF.dj.f||0):0; // online defender's jump
     g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(DEF.x,DEF.y+14,14,6,0,0,Math.PI*2);g.fill();
-    g.fillStyle='#ff5a5a';g.beginPath();g.arc(DEF.x,DEF.y,14,0,Math.PI*2);g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
+    g.fillStyle='#ff5a5a';g.beginPath();g.arc(DEF.x,DEF.y-dlf,14+dlf*.3,0,Math.PI*2);g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
     drawMomArrow(DEF.x,DEF.y,DEF.dm,DEF.dmd);
   }
   g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(S.x,S.y+14,14,6,0,0,Math.PI*2);g.fill();
@@ -572,8 +576,9 @@ function draw(){
     let bx,by;
     if(f.k==='shot'){const tx=HOOP.x+(f.make?0:f.ox);bx=f.sx+(tx-f.sx)*p;by=f.sy+(HOOP.y-f.sy)*p-Math.sin(Math.PI*p)*(f.dunk?0:f.lay?5:70)}
     else{bx=f.sx+(f.ex-f.sx)*p;by=f.sy+(f.ey-f.sy)*p}
-    if(f.k==='shot'&&f.t>f.dur){const u=Math.min(1,(f.t-f.dur)/.5);if(f.make){bx=HOOP.x;by=HOOP.y+u*22}else{const sg=Math.sign(f.ox);bx=HOOP.x+f.ox+sg*u*45;by=HOOP.y-Math.sin(Math.PI*u)*30+u*u*60}}
-    if(f.k==='shot'){fb=[bx,by];fbHot=!f.dunk&&f.t<=BLOCK_WIN&&f.t>=BLOCK_MIN}else ball(bx,by,7); // red = can still be blocked
+    if(f.blk){const q=f.t-f.bt,d=(1-Math.exp(-3*q))*80,hop=Math.abs(Math.sin(q*9))*14*Math.exp(-2*q);bx=Math.max(6,Math.min(W-6,f.bx+f.dx*d));by=Math.max(6,Math.min(H-6,f.by+f.dy*d-hop))} // blocked: knocked away from the hand
+    else if(f.k==='shot'&&f.t>f.dur){const u=Math.min(1,(f.t-f.dur)/.5);if(f.make){bx=HOOP.x;by=HOOP.y+u*22}else{const sg=Math.sign(f.ox);bx=HOOP.x+f.ox+sg*u*45;by=HOOP.y-Math.sin(Math.PI*u)*30+u*u*60}}
+    if(f.k==='shot'&&!f.blk){fb=[bx,by];fbHot=!f.dunk&&f.t<=BLOCK_WIN&&f.t>=BLOCK_MIN}else ball(bx,by,7); // red = can still be blocked
   }
   if(!hoopUnder)hoop();
   if(fb)ball(fb[0],fb[1],7,fbHot);
@@ -981,10 +986,46 @@ function snap(){use(-1);return cl({p:PL.map(q=>[q.S,q.L,q.R,q.FP,q.U]),D:DEF,t,m
 function load(s){s=cl(s);use(-1);PL.forEach((q,i)=>{[q.S,q.L,q.R,q.FP,q.U]=s.p[i]});for(const k in DEF)delete DEF[k];Object.assign(DEF,s.D);t=s.t;[MM.off,MM.rng,MM.sw,MM.over]=s.m;for(const k in touching)delete touching[k];Object.assign(touching,s.T)}
 // ---- one frame ----
 function applyEv(i,a){use(i);if(MM.off===i){const e={type:EV[a[0]],pointerId:a[1],lx:a[2],ly:a[3],preventDefault(){}};a[0]===0?onDown(e):a[0]===1?onMove(e):up2(e)}else dEv(a)}
-function dEv([k,id,x,y]){ // the defender's two wheels
-  if(k===0){const w=x<VW()/2?'L':'R',c=bases()[w];if(Math.hypot(x-c.x,y-c.y)>70||(w==='L'?L:R))return;const o={id,sx:c.x,sy:c.y,x,y};if(w==='L')L=o;else R=o;return}
-  const o=L&&L.id===id?L:R&&R.id===id?R:null;if(!o)return;o.x=x;o.y=y;if(k<2)return;
-  if(o===L){const dx=x-o.sx,dy=y-o.sy,m=Math.hypot(dx,dy);if(k===2&&m>8&&t>=(DEF.swc||0)){const q=Math.min(1,m/45);DEF.swp={ox:dx/m*HM*q,oy:dy/m*HM*q,dx:dx/m,dy:dy/m,at:t};DEF.swc=t+.45}L=null}else R=null}
+function dEv([k,id,x,y]){ // the defender's three sticks: MOVE (right wheel), HAND (left wheel), CONTEST (top-left stick); same rules as solo DEFENSE
+  if(k===0){const u=UB();
+    if(!U&&Math.hypot(x-u.x,y-u.y)<=55){U={id,sx:u.x,sy:u.y,x,y,t0:t,mv:0,locked:!!(DEF.rch||DEF.dj)};return}
+    const w=x<VW()/2?'L':'R',c=bases()[w];if(Math.hypot(x-c.x,y-c.y)>70||(w==='L'?L:R))return;const o={id,sx:c.x,sy:c.y,px:x,py:y,mv:0,x,y,t0:t};if(w==='L')L=o;else R=o;return}
+  const o=U&&U.id===id?U:L&&L.id===id?L:R&&R.id===id?R:null;if(!o)return;o.x=x;o.y=y;if(o!==U)o.mv=Math.max(o.mv||0,Math.hypot(x-o.px,y-o.py));if(k<2)return;
+  if(o===U){const dx=x-o.sx,dy=y-o.sy,m=Math.hypot(dx,dy); // releasing CONTEST jumps that way
+    if(m>8&&k===2&&!U.locked&&!DEF.dj){if(DEF.mv)DEF.mv.coast=true;if(swpPos())DEF.q={dx:dx/m,dy:dy/m};else{DEF.dj={dx:dx/m,dy:dy/m,t:0};dPB()}}
+    U=null;return}
+  if(o===L){const hl=Math.hypot(DEF.hx||0,DEF.hy||0),sp=Math.hypot(DEF.vx||0,DEF.vy||0),away=sp>10&&(DEF.hx*DEF.vx+DEF.hy*DEF.vy)/(hl*sp)<=.001; // aimed 90 degrees or more off your movement: no swipe
+    if(Math.hypot(x-o.sx,y-o.sy)>8&&DEF.mv)DEF.mv.coast=true;
+    if(k===2&&hl>3){if(!away&&!DEF.dj&&!swpPos()&&t>=(DEF.swc||0)){DEF.swp={ox:DEF.hx,oy:DEF.hy,dx:DEF.hx/hl,dy:DEF.hy/hl,at:t};DEF.swc=t+.2+SWIPE_EXTRA_CD}
+      else DEF.swc=Math.max(DEF.swc||0,t+REACH_CD)} // no swipe possible (in the air, on cooldown, aimed away) = a reach
+    L=null;return}
+  const rx=x-o.sx,ry=y-o.sy,rm=Math.hypot(rx,ry),drag=o.mv>=15&&rm>12,tap=o.mv<15&&t-o.t0<.25; // MOVE released: in the air = BLOCK hand that way (tap = along the jump)
+  if(k===2&&(drag||tap)){if(DEF.dj&&!DEF.rch){const d=drag?{x:rx/rm,y:ry/rm}:{x:DEF.dj.dx,y:DEF.dj.dy};DEF.dj.sw=true;DEF.rch={x:d.x*HM,y:d.y*HM,at:t}}
+    else if(!DEF.dj)DEF.pb={d:drag?{x:rx/rm,y:ry/rm}:null,at:t}} // let go a little BEFORE the jump: the block plays the instant it starts
+  R=null}
+function dPB(){const b=DEF.pb;DEF.pb=null;if(!b||t-b.at>PB_WIN||DEF.rch||!DEF.dj)return;const d=b.d||{x:DEF.dj.dx,y:DEF.dj.dy};DEF.dj.sw=true;DEF.rch={x:d.x*HM,y:d.y*HM,at:t}}
+function dHand(){if(!DEF.rch)return null;const a=t-DEF.rch.at,O=.09,pb=Math.max(0,Math.min(1,(a-.27)/.12)),sp=Math.max(0,Math.min(1,(a-O)/(.39-O)));if(a>.43)return null;
+  const k=a<O?a/O:1-.15*pb*pb,sc=a<O?1+.45*Math.sin(Math.PI*a/O):1-.25*sp*sp,lift=DEF.dj?Math.sin(Math.PI*Math.min(1,DEF.dj.t/.5))*14*(DEF.dj.f||0):0;
+  return{x:DEF.x+DEF.rch.x*k,y:DEF.y+DEF.rch.y*k-lift,r:HR*sc*(14+lift*.3)/14}}
+function dBlock(){const f=S.fl;if(!f||f.k!=='shot'||f.dunk||f.done||f.blk||!DEF.rch||f.t>BLOCK_WIN||f.t<BLOCK_MIN)return;const h=dHand();if(!h)return;
+  const p=Math.min(1,f.t/f.dur),tx=HOOP.x+(f.make?0:f.ox),bx=f.sx+(tx-f.sx)*p,by=f.sy+(HOOP.y-f.sy)*p-Math.sin(Math.PI*p)*(f.lay?5:70);
+  if(Math.hypot(h.x-bx,h.y-by)<=h.r+7+2){const m=Math.hypot(DEF.rch.x,DEF.rch.y)||1;f.make=false;f.blk=true;f.done=true;f.bx=bx;f.by=by;f.dx=DEF.rch.x/m;f.dy=DEF.rch.y/m;f.bt=f.t;S.hm='BLOCKED';S.hmT=t;say('Blocked!');if(!MM.sw)MM.sw=t+.7}} // a blocked shot counts as a miss: roles swap
+function dUpd(dt){ // one frame of the person on defense (called with the defender's sticks active)
+  const sw=!!swpPos();if(DEF.swp&&!sw)DEF.swp=null;if(DEF.rch&&t-DEF.rch.at>.43)DEF.rch=null;
+  if(DEF.q&&!sw){if(!DEF.dj){DEF.dj={dx:DEF.q.dx,dy:DEF.q.dy,t:0};dPB()}DEF.q=null}
+  if(DEF.dj&&DEF.dj.f==null){const M=DEF.mv||{x:0,y:0},along=(M.x*DEF.dj.dx+M.y*DEF.dj.dy)/.7;DEF.dj.f=Math.max(.3,Math.min(1,.65+.35*along))} // momentum behind the jump = bigger, against = smaller
+  let ux=0,uy=0,mg=0,lx=0,ly=0,lm=0;
+  if(R&&!sw){const dx=R.x-R.sx,dy=R.y-R.sy,m=Math.hypot(dx,dy);if(m>12){ux=dx/m;uy=dy/m;mg=Math.min(1,m/62)}} // can't move while the swipe plays
+  if(L){const dx=L.x-L.sx,dy=L.y-L.sy,m=Math.hypot(dx,dy);if(m>8){lx=dx/m;ly=dy/m;lm=Math.min(1,m/45)}}
+  if(!(lm>0)&&mg>0&&U&&!U.locked&&!DEF.dj&&!sw){const m=Math.hypot(U.x-U.sx,U.y-U.sy);if(m>8){lx=ux;ly=uy;lm=Math.min(1,m/45)}} // holding CONTEST builds momentum the way you're moving
+  defMove(DEF,dt,ux,uy,mg,lx,ly,lm);
+  if(DEF.dj){DEF.dj.t+=dt;DEF.vx=DEF.dj.dx*70*DEF.dj.f;DEF.vy=DEF.dj.dy*70*DEF.dj.f}
+  DEF.x=Math.max(14,Math.min(346,DEF.x+DEF.vx*dt));DEF.y=Math.max(14,Math.min(626,DEF.y+DEF.vy*dt));
+  if(DEF.dj&&DEF.dj.t>=.5){DEF.dj=null;DEF.vx=0;DEF.vy=0}
+  let hx=0,hy=0;if(L){const dx=L.x-L.sx,dy=L.y-L.sy,m=Math.hypot(dx,dy);if(m>8){const q=Math.min(1,m/45);hx=dx/m*HM*q;hy=dy/m*HM*q}}
+  const hk=Math.min(1,16*dt);DEF.hx=(DEF.hx||0)+(hx-(DEF.hx||0))*hk;DEF.hy=(DEF.hy||0)+(hy-(DEF.hy||0))*hk; // dotted hand circle slides around him
+  DEF.rh=!!(L&&Math.hypot(DEF.hx,DEF.hy)>2);
+  DEF.up=!!(DEF.dj||swpPos()||DEF.rch||(U&&!U.locked&&Math.hypot(U.x-U.sx,U.y-U.sy)>8))} // hand up = jumping, swiping, blocking or dragging CONTEST
 function swpPos(){const w=DEF.swp;if(!w)return null;const a=t-w.at;if(a>.2)return null;const q=-1+2*a/.2,sd=q*16,dr=q*q*14;return{x:DEF.x+w.ox-w.dy*sd-w.dx*dr,y:DEF.y+w.oy+w.dx*sd-w.dy*dr,dx:w.dx,dy:w.dy}}
 function swap(){use(-1);MM.off=1-MM.off;PL.forEach(p=>{const s=p.S;p.S=mkS();p.S.makes=s.makes;p.S.att=s.att;p.L=p.R=p.FP=p.U=null});
   for(const k in DEF)delete DEF[k];DEF.x=180;DEF.y=300;for(const k in touching)delete touching[k];MM.sw=0;PL[MM.off].S.last=t;
@@ -995,14 +1036,10 @@ function stepF(){
   t=(MM.f+1)*dt;
   if(MM.over<0){
     const pD={x:DEF.x,y:DEF.y};
-    use(d);let ux=0,uy=0,mg=0,lx=0,ly=0,lm=0;
-    if(R){const dx=R.x-R.sx,dy=R.y-R.sy,m=Math.hypot(dx,dy);if(m>12){ux=dx/m;uy=dy/m;mg=Math.min(1,m/62)}}
-    if(L){const dx=L.x-L.sx,dy=L.y-L.sy,m=Math.hypot(dx,dy);if(m>8){lx=dx/m;ly=dy/m;lm=Math.min(1,m/45)}}
-    defMove(DEF,dt,ux,uy,mg,lx,ly,lm); // same movement code the AI defender used
-    DEF.x=Math.max(14,Math.min(346,DEF.x+DEF.vx*dt));DEF.y=Math.max(14,Math.min(626,DEF.y+DEF.vy*dt));
+    use(d);dUpd(dt);
     use(o);
     if(CHAR!=='drew'){S.boost=0;S.bcd=0;S.pas=0;S.fk=0;S.fcd=0}if(CHAR!=='demigod')S.spcd=0;
-    const pS={x:S.x,y:S.y};update(dt);knock(dt);bodyCollide(pS,pD);calcCO();
+    const pS={x:S.x,y:S.y};update(dt);knock(dt);bodyCollide(pS,pD);calcCO();dBlock();
     const sp=swpPos();if(sp&&swipeAt(sp.x,sp.y,sp.dx,sp.dy,'none')==='player'){DEF.swp=null;MM.sw=MM.sw||t+.7}
     if(S.fl&&S.fl.done&&!MM.sw)MM.sw=t+.5;
     if(MM.sw&&t>=MM.sw)swap();
@@ -1130,10 +1167,19 @@ function vsDraw(){const o=MM.off,mine=me===o;use(o);vwO=vhO=0;const a=L,b=R,c=FP
 function vsOv(mine){const w=VW(),h=VH(),X=x=>ox+x*sc,Y=y=>oy+y*sc;g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='center';
   if(!mine){const p=PL[me],B=bases();for(const k of['L','R']){const c=B[k],rr=k==='R'?62:45,s=k==='L'?p.L:p.R;
       g.fillStyle='rgba(17,17,17,.94)';g.beginPath();g.arc(c.x,c.y,rr+5,0,7);g.fill();g.fillStyle='rgba(255,255,255,.12)';g.beginPath();g.arc(c.x,c.y,rr,0,7);g.fill();g.strokeStyle='rgba(255,255,255,.3)';g.lineWidth=2;g.stroke();
-      g.font='bold 10px system-ui,sans-serif';g.fillStyle='rgba(255,255,255,.9)';g.fillText(k==='L'?'HAND: release to swipe':'MOVE',c.x,c.y-rr-8);
+      g.font='bold 10px system-ui,sans-serif';g.fillStyle='rgba(255,255,255,.9)';g.fillText(k==='L'?'HAND: release to swipe':'MOVE · tap in air = BLOCK',c.x,c.y-rr-8);
       let kx=c.x,ky=c.y;if(s){const dx=s.x-c.x,dy=s.y-c.y,m=Math.min(rr,Math.hypot(dx,dy)),an=Math.atan2(dy,dx);kx+=Math.cos(an)*m;ky+=Math.sin(an)*m}
       g.fillStyle=k==='L'?'rgba(255,216,77,.7)':'rgba(77,163,255,.7)';g.beginPath();g.arc(kx,ky,20,0,7);g.fill()}
-    g.strokeStyle='#ffd84d';g.lineWidth=3;g.beginPath();g.arc(X(DEF.x),Y(DEF.y),14*sc+4,0,7);g.stroke()}
+    {const c=UB(),us=p.U;let kx=c.x,ky=c.y;if(us){const dx=us.x-c.x,dy=us.y-c.y,m=Math.min(45,Math.hypot(dx,dy)),an=Math.atan2(dy,dx);kx+=Math.cos(an)*m;ky+=Math.sin(an)*m}
+      g.fillStyle='rgba(17,17,17,.94)';g.beginPath();g.arc(c.x,c.y,50,0,7);g.fill();g.fillStyle='rgba(255,255,255,.12)';g.beginPath();g.arc(c.x,c.y,45,0,7);g.fill();g.strokeStyle='rgba(255,255,255,.3)';g.lineWidth=2;g.stroke();
+      g.font='bold 10px system-ui,sans-serif';g.fillStyle='rgba(255,255,255,.9)';g.fillText('CONTEST: release to jump',c.x,c.y-51);g.fillStyle='rgba(255,216,77,.7)';g.beginPath();g.arc(kx,ky,20,0,7);g.fill()}
+    g.strokeStyle='#ffd84d';g.lineWidth=3;g.beginPath();g.arc(X(DEF.x),Y(DEF.y-(DEF.dj?Math.sin(Math.PI*Math.min(1,DEF.dj.t/.5))*14*(DEF.dj.f||0):0)),14*sc+4,0,7);g.stroke()}
+  {const dl=DEF.dj?Math.sin(Math.PI*Math.min(1,DEF.dj.t/.5))*14*(DEF.dj.f||0):0,hr=14+dl*.3,dp=PL[1-MM.off].U,hand=(x,y,r)=>{g.fillStyle='#ff5a5a';g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.arc(X(x),Y(y),r*sc,0,7);g.fill();g.stroke()},
+      dot=(x,y,c1,c2)=>{g.fillStyle=c1;g.beginPath();g.arc(X(x),Y(y),HR*sc,0,7);g.fill();g.setLineDash([2,2]);g.strokeStyle=c2;g.lineWidth=1.5;g.beginPath();g.arc(X(x),Y(y),HR*sc,0,7);g.stroke();g.setLineDash([])};
+    if(DEF.rh&&!swpPos())dot(DEF.x+(DEF.hx||0),DEF.y+(DEF.hy||0)-dl,'rgba(255,216,77,.2)','rgba(255,216,77,.95)'); // reach hand circle
+    if(dp&&!dp.locked&&!swpPos()){const ux=dp.x-dp.sx,uy=dp.y-dp.sy,um=Math.hypot(ux,uy);if(um>8){const rr=HM*Math.min(1,um/45);hand(DEF.x+ux/um*hr,DEF.y+uy/um*hr,HR);dot(DEF.x+ux/um*rr,DEF.y+uy/um*rr,'rgba(255,120,120,.2)','rgba(255,150,150,.95)')}} // CONTEST aimer
+    if(DEF.dj&&!DEF.dj.sw)hand(DEF.x+DEF.dj.dx*hr,DEF.y+DEF.dj.dy*hr-dl,HR*hr/14); // hand stays out in the jump direction until the block or the landing
+    const bh=dHand();if(bh)hand(bh.x,bh.y,bh.r)}
   const sp=swpPos();if(sp){g.fillStyle='#ff5a5a';g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.arc(X(sp.x),Y(sp.y),HR*sc,0,7);g.fill();g.stroke()}
   g.font='bold 13px system-ui,sans-serif';g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=3;
   const hd=(mine?'OFFENSE':'DEFENSE')+'   YOU '+PL[me].S.makes+' – '+PL[1-me].S.makes+' OPP';g.strokeText(hd,w/2,54);g.fillText(hd,w/2,54);
