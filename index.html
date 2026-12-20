@@ -226,10 +226,10 @@ function defMove(E,dt,ux,uy,mg,lux,luy,lmg){
   const NOMOM=.88,nm=NOMOM+(1-NOMOM)*Math.min(1,r.dm/.2); // no momentum at all = a bit slower (88%), fades to full speed by ~.2 momentum
   const tx=ux*DSP*mg*r.mult*nm,ty=uy*DSP*mg*r.mult*nm,k=Math.min(1,9*dt);
   E.vx=E.vx||0;E.vy=E.vy||0;
-  // COMMIT PAUSE (you on defense only): a big jump in target speed (standing -> moving, fast -> much slower, slow -> much faster)
+  // COMMIT PAUSE (every defender: you on defense, the bot on offense, the online opponent): a big jump in target speed (standing -> moving, fast -> much slower, slow -> much faster)
   // makes him plant for a split second before he goes. E.lvl is the speed level he's settled at; it eases toward the target,
   // so only quick changes of HES_TH or more trigger it, gradual stick drifting doesn't.
-  if(E===S||(VS&&E===DEF)){const HES_TH=.4,HES_T=.12,HES_SLOW=.15,f=Math.min(1.3,mg*r.mult*nm);
+  if(E===S||E===DEF){const HES_TH=.4,HES_T=.12,HES_SLOW=.15,f=Math.min(1.3,mg*r.mult*nm);
     if(E.hold>0)E.hold-=dt;
     else if(f<.02)E.lvl=0;
     else{if(Math.abs(f-(E.lvl||0))>=HES_TH){E.hold=HES_T;E.lvl=f}else E.lvl+=(f-E.lvl)*Math.min(1,4*dt)}
@@ -246,8 +246,13 @@ function offDefUpdate(dt){if(!OFFDEF||VS)return; // guards between us and the ri
   DEF.tpx=tx;DEF.tpy=ty;
   const wx=(DEF.vtx||0)+(tx-DEF.x)*4,wy=(DEF.vty||0)+(ty-DEF.y)*4,wl=Math.hypot(wx,wy);
   // simulated sticks, exactly the inputs a player would give: move toward where he needs to be, and push the momentum stick that way too
-  const ux=wl>1?wx/wl:0,uy=wl>1?wy/wl:0,mg=Math.min(1,wl/DSP),lmg=wl>12?1:0;
-  defMove(DEF,dt,ux,uy,mg,ux,uy,lmg);
+  const ux=wl>1?wx/wl:0,uy=wl>1?wy/wl:0,mg=Math.min(1,wl/DSP);
+  // momentum stick the way a player holds it: kept steady the way he's travelling (it eases toward his heading instead of flipping with every wobble of his target) and pushed harder the harder he's moving
+  let lux=ux,luy=uy,lmg=0;
+  if(wl>12){let sx=DEF.mlx,sy=DEF.mly;const sk=Math.min(1,6*dt);
+    if(sx===undefined||Math.hypot(sx,sy)<.05){sx=ux;sy=uy}else{sx+=(ux-sx)*sk;sy+=(uy-sy)*sk}
+    DEF.mlx=sx;DEF.mly=sy;const sl=Math.hypot(sx,sy)||1;lux=sx/sl;luy=sy/sl;lmg=Math.min(1,wl/(DSP*.6))}
+  defMove(DEF,dt,ux,uy,mg,lux,luy,lmg);
   DEF.x=Math.max(14,Math.min(346,DEF.x+DEF.vx*dt));DEF.y=Math.max(14,Math.min(626,DEF.y+DEF.vy*dt))}
 function zoneW(){const d=Math.hypot(HOOP.x-S.x,HOOP.y-S.y);return Math.max(0,Math.max(.05,.22-d/1500)*(S.pas>0?PASM:1)-conRem())} // contest can take it all the way to 0 (no green bar)
 function startMeter(src){S.endPend=null;S.mv0={x:S.md.x*S.m,y:S.md.y*S.m};S.mOn=true;S.mGnd=S.air<=0;S.mt=0;S.lk=0;S.mSrc=src;S.mRate=S.air>0?1/.55:1/.8}
@@ -618,7 +623,7 @@ function draw(){FBALL=null;
     else{bx=f.sx+(f.ex-f.sx)*p;by=f.sy+(f.ey-f.sy)*p}
     if(f.blk){const q=f.t-f.bt,d=(1-Math.exp(-3*q))*80,hop=Math.abs(Math.sin(q*9))*14*Math.exp(-2*q);bx=Math.max(6,Math.min(W-6,f.bx+f.dx*d));by=Math.max(6,Math.min(H-6,f.by+f.dy*d-hop))} // blocked: knocked away from the hand
     else if(f.k==='shot'&&f.t>f.dur){const u=Math.min(1,(f.t-f.dur)/.5);if(f.make){bx=HOOP.x;by=HOOP.y+u*22}else{const sg=Math.sign(f.ox);bx=HOOP.x+f.ox+sg*u*45;by=HOOP.y-Math.sin(Math.PI*u)*30+u*u*60}}
-    if(f.k==='shot'&&!f.blk){fb=[bx,by];fbHot=!f.dunk&&f.t<=BLOCK_WIN&&f.t>=BLOCK_MIN}else ball(bx,by,7); // red = can still be blocked
+    if(f.k==='shot'&&!f.blk){fb=[bx,by];fbHot=!f.dunk&&f.t<=BLOCK_SHOW&&f.t>=BLOCK_MIN}else ball(bx,by,7); // red = can still be blocked
   }
   if(!hoopUnder)hoop();
   if(fb){if(VS)FBALL={x:fb[0],y:fb[1],hot:fbHot};else ball(fb[0],fb[1],7,fbHot)}
@@ -846,7 +851,8 @@ const SWIPE_EXTRA_CD=.25,REACH_CD=.25; // extra cooldown on the hand after a swi
 const swiping=()=>!!S.swp&&t-S.swp.at<=.2;
 // BLOCK: if the block hand (S.rch) touches the shot ball while it's in the air within BLOCK_WIN seconds of release, the shot is blocked
 const RCH_ACTIVE=.34; // the block hand only blocks during this part of its animation (it stays out a little longer, but the very end is harmless)
-const BLOCK_WIN=.15,BLOCK_MIN=0; // a shot can be blocked for BLOCK_WIN seconds after the release (a shot that lands sooner is blockable the whole way)
+const BLOCK_WIN=.08,BLOCK_SHOW=.12,BLOCK_MIN=0; // BLOCK_SHOW: how long the ball is drawn red / the hand draws over it in the animation (the shot is only actually blockable for BLOCK_WIN)
+// // a shot can be blocked for BLOCK_WIN seconds after the release (a shot that lands sooner is blockable the whole way)
 function rchPos(){if(!S.rch)return null;const a=t-S.rch.at,O=.09,pb=Math.max(0,Math.min(1,(a-.27)/.12)),sp=Math.max(0,Math.min(1,(a-O)/(.39-O)));
   if(a>.43)return null;const k=a<O?a/O:1-.15*pb*pb,sc=a<O?1+.45*Math.sin(Math.PI*a/O):1-.25*sp*sp,lift=S.dj?Math.sin(Math.PI*Math.min(1,S.dj.t/.5))*14*(S.dj.f||0):0;
   return{x:S.x+S.rch.x*k,y:S.y+S.rch.y*k-lift,r:HR*sc*(14+lift*.3)/14}}
@@ -929,10 +935,10 @@ function drawContest(cx,cy,hp,info){
     g.fillStyle='rgba('+SHC[i+k].c+','+(lvl===i+k?.5:.3)+')';g.beginPath();
     g.arc(cx,cy,r1,a-SHSP,a+SHSP);g.arc(cx,cy,r0,a+SHSP,a-SHSP,true);
     g.closePath();g.fill()}}
-const shotHotNow=()=>SH.ph==='fly'&&SH.pt*(SH.dur||.8)<=BLOCK_WIN&&SH.pt*(SH.dur||.8)>=BLOCK_MIN; // the shot is still blockable (red ball)
+const shotHotNow=()=>SH.ph==='fly'&&SH.pt*(SH.dur||.8)<=BLOCK_SHOW&&SH.pt*(SH.dur||.8)>=BLOCK_MIN; // the shot is still blockable (red ball)
 function drawShotBall(){ // the ball in flight is drawn ABOVE the defender (his body and hands); only a block hand goes over it, and only while it is blockable
   const hp=shHoop();
-  if(SH.ph==='fly'){const p=Math.min(1,SH.pt),tx=hp.x+(SH.mk?0:SH.ox);ball(SH.x+(tx-SH.x)*p,SH.y+(hp.y-SH.y)*p-Math.sin(Math.PI*p)*(SH.lay?5:70),7,SH.pt*(SH.dur||.8)<=BLOCK_WIN&&SH.pt*(SH.dur||.8)>=BLOCK_MIN)}
+  if(SH.ph==='fly'){const p=Math.min(1,SH.pt),tx=hp.x+(SH.mk?0:SH.ox);ball(SH.x+(tx-SH.x)*p,SH.y+(hp.y-SH.y)*p-Math.sin(Math.PI*p)*(SH.lay?5:70),7,SH.pt*(SH.dur||.8)<=BLOCK_SHOW&&SH.pt*(SH.dur||.8)>=BLOCK_MIN)}
   else if(SH.ph==='rest'&&SH.pt<.5){const u=SH.pt/.5; // same as offense: a make drops through, a miss bounces off the rim
     if(SH.mk)ball(hp.x,hp.y+u*22,7);else{const sg=Math.sign(SH.ox);ball(hp.x+SH.ox+sg*u*45,hp.y-Math.sin(Math.PI*u)*30+u*u*60,7)}}
 }
