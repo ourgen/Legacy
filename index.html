@@ -129,7 +129,7 @@ if(window.ResizeObserver)new ResizeObserver(refit).observe(cv);setInterval(refit
 
 let MX=10,MG=5; // offense tuning: momentum ceiling (x10 %) and how fast it builds (5 = normal)
 // per-character stats in slider steps: [max momentum /10, momentum growth, midrange /5, three /5, strength /5, handles /5]
-const STATS={drew:[6,6,14,14,9,12],demigod:[8,7,15,15,15,11],tuffbucket:[6,10,12,12,6,19],nogravity:[10,10,8,5,3,14],moonman:[8,4,10,17,7,9],gravedigger:[5,4,12,7,19,8]},DSTATS=[10,5,20,20,1,19];
+const STATS={drew:[6,10,12,12,6,19],demigod:[8,7,15,15,15,11],tuffbucket:[6,6,14,14,9,12],nogravity:[10,10,8,5,3,14],moonman:[8,4,10,17,7,9],gravedigger:[5,4,12,7,19,8]},DSTATS=[10,5,20,20,1,19];
 const mX=()=>VS?(STATS[CHAR]||DSTATS)[0]/10:MX/10,mG=()=>VS?(STATS[CHAR]||DSTATS)[1]:MG;
 function preset(c){[MX,MG,RT.mid,RT.three,RT.pow,RT.hand]=STATS[c]||DSTATS}
 const mkS=()=>({x:180,y:520,vx:0,vy:0,side:1,depth:1,lock:0,cm:.3,mOn:false,mt:0,mRate:1.25,mSrc:'',pre:null,sj:0,pf:0,shake:0,m:0,slow:0,md:{x:0,y:-1},act:0,hm:'',pas:0,dash:null,fk:0,fcd:0,ylw:0,back:null,hmT:-9,cool:0,last:0,picked:false,steps:0,stepT:0,air:0,hasBall:true,fl:null,pend:null,msg:'',msgT:-9,makes:0,att:0});let S=mkS();
