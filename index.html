@@ -287,11 +287,14 @@ function offDefUpdate(dt){if(!OFFDEF||VS)return; // guards between us and the ri
 // Then distance: midrange loses 1/1000 per pixel past its start, a three loses 1/750 per pixel past the line (the zone a shot STARTS in sticks, even if you jump into the other one) (no minimum, it can reach 0). Between the layup circle's edge and the start of midrange, a midrange shot loses 0.10 at the edge, fading to 0 at the start (a shot that started as a three still fades to 0); the layup circle itself is unchanged.
 const RT={mid:20,three:20,pow:1,hand:19},DEF_STR=1,TICK_CHANCE=[.05,.25,.70],TICK_LOW=.02,GPX=1/44,DPEN=750,DPENM=1000; // pixels of distance that cost 1.0 of green: DPEN for threes (1/750 per pixel), DPENM for midrange (1/1500 per pixel)
 function tickBase(kind,n){return kind==='three'?(n<=7?.06+.01*(n-4):.09+(.18-.09)*(n-7)/13):.06+(.30-.06)*(n-4)/16}
-function tickGreen(kind,n){if(n<=0)return 0;if(n<=3)return Math.random()<TICK_CHANCE[n-1]?TICK_LOW:0;
-  let dr=0;for(let i=0;i<3;i++)if(Math.random()<.5)dr++;return Math.max(0,tickBase(kind,n)+(kind==='three'&&n>17?(n-17)*.01:0)-dr*2*GPX)}
+function tickGreen(kind,n){if(n<=0)return 0;if(n<=3)return rnd()<TICK_CHANCE[n-1]?TICK_LOW:0;
+  let dr=0;for(let i=0;i<3;i++)if(rnd()<.5)dr++;return Math.max(0,tickBase(kind,n)+(kind==='three'&&n>17?(n-17)*.01:0)-dr*2*GPX)}
 const rollShot=()=>({mid:tickGreen('mid',RT.mid),three:tickGreen('three',RT.three),zone:Math.hypot(HOOP.x-S.x,HOOP.y-S.y)<=GR?null:isThree(S.x,S.y)?'three':'mid'}); // zone: where the shot started (null inside the layup circle)
 const PAST3=.6*14,isThree=(x,y)=>Math.hypot(HOOP.x-x,HOOP.y-y)>=200+PAST3||x<=30-PAST3||x>=330+PAST3; // counts once 80% of the player's circle is past the line; // past the arc, or outside the corner lines
-function zoneW(){const d=Math.hypot(HOOP.x-S.x,HOOP.y-S.y);
+// a bump shrinks the green by the same amount it slows you: up to 60%, easing back over 1s
+function bumpF(c){if(!c.ez)return 1;const q=t-c.ez.at;return q<0||q>=1?1:1-.6*c.ez.k*(1-q)*(1-q)}
+function zoneW(){return zoneBase()*bumpF(S)}
+function zoneBase(){const d=Math.hypot(HOOP.x-S.x,HOOP.y-S.y);
   if(VS||!S.roll||d<=GR)return Math.max(0,Math.max(.05,.22-d/1500)+(S.pas>0?pasAdd(Math.max(.05,.22-d/1500)):0)-conRem()); // layup circle (and online play) keep the old green
   const k=S.roll.zone||(isThree(S.x,S.y)?'three':'mid'),r=S.roll[k];let b; // the zone the shot STARTED in sticks, even if you jump into the other one
   if(d<2*GR)b=k==='mid'?r-.10*(2*GR-d)/GR:r*(d-GR)/GR;else b=k==='three'?r-Math.max(0,d-200-PAST3)/DPEN:r-(d-2*GR)/DPENM;
@@ -473,7 +476,7 @@ function up2(e){
       let tapNone=false;
       if(o.mv<12){tapNone=true;if(e.type==='pointerup')S.tapGo={x:(o.px-ox)/sc,y:(o.py-oy)/sc,until:t+1}} // finger never travelled = a tap on the map (wherever in the stick's circle it landed); only dragging steals
       else if(rm<=8)tapNone=true;
-      if(!S.dj&&!swiping()){if(!tapNone){S.swp={ox:hp.x,oy:hp.y,dx:d.x,dy:d.y,at:t};S.swCd=t+.2+SWIPE_EXTRA_CD}} // no limits: drag it out and let go and the swipe always plays (ball near or not, no cooldown)
+      if(!S.dj&&!swiping()){if(!tapNone)plant(S,{ox:hp.x,oy:hp.y,dx:d.x,dy:d.y})} // no limits: drag it out and let go and the swipe always plays (ball near or not, no cooldown)
       else if(!tapNone){if(S.dj)S.sq={ox:hp.x,oy:hp.y,dx:d.x,dy:d.y,exp:t+.6}}}
     if(S.mOn&&S.mSrc===k&&!o.dragged&&S.hasBall&&!S.fl&&S.lock<=0&&(S.mGnd?S.air<=0:S.air>0)){
       if(S.mt<.5){
@@ -677,7 +680,7 @@ function draw(){FBALL=null;
   }
   if(!hoopUnder)hoop();
   if(fb){if(VS)FBALL={x:fb[0],y:fb[1],hot:fbHot};else ball(fb[0],fb[1],7,fbHot)}
-  if(S.cool<=0)S.cm=dcl();else S.cm=Math.max(S.cm,S.cool);
+  if(!VS){if(S.cool<=0)S.cm=dcl();else S.cm=Math.max(S.cm,S.cool);}
   if(S.cool>0&&S.hasBall&&!S.picked&&S.air<=0){
     g.fillStyle='rgba(0,0,0,.6)';g.fillRect(S.x-17,S.y+21,34,6);
     g.fillStyle='#f58a1f';g.fillRect(S.x-16,S.y+22,32*Math.min(1,S.cool/S.cm),4);
@@ -692,7 +695,9 @@ function draw(){FBALL=null;
     g.fillStyle='#ffd84d';g.fillRect(bx+w2*.5-1,by-3,2,12);
     g.fillStyle='#fff';g.fillRect(bx+w2*S.mt-1,by-2,3,10);
   }
-  if(window.noHud)return; // online defender: the offense's sticks, buttons and text are not ours
+  if(DEFM&&S.trap){g.strokeStyle='#ffd84d';g.lineWidth=3;g.beginPath();g.arc(ox+(S.x+S.trap.ox)*sc,oy+(S.y+S.trap.oy)*sc,(HR+8)*sc,0,7);g.stroke()}
+  if(window.noHud)return;
+  if(DEFM&&L&&L.mv>=12){g.fillStyle='rgba(0,0,0,.65)';g.beginPath();g.arc(24,24,16,0,7);g.fill();g.fillStyle='#fff';g.textAlign='center';g.font='bold 18px system-ui,sans-serif';g.fillText('✕',24,30)} // online defender: the offense's sticks, buttons and text are not ours
   // HUD + sticks in screen space
   g.setTransform(dpr,0,0,dpr,0,0);
   const B=bases();
@@ -836,6 +841,10 @@ function dribbleBalls(O){
       out.push({owner:'player',x,y,ok:true,live:true,any:true,steal(dx,dy){O.fl=null;O.hasBall=false;O.mOn=false;O.pend=null;O.stolen={x,y,dx,dy,at:t}}})}
   }
   return out}
+function plant(E,q){E.trap={ox:q.ox,oy:q.oy,dx:q.dx,dy:q.dy};R=null;E.tapGo=E.dd=E.q=E.kb=E.ez=null;E.vx=E.vy=0;E.mv={x:0,y:0,coast:false}}
+function trapCheck(E){const q=E.trap;if(!q)return false;const x=E.x+q.ox,y=E.y+q.oy;
+  for(const b of dribbleBalls(S))if(b.ok&&Math.hypot(x-b.x,y-b.y)<HR+8){E.trap=null;E.swp={ox:q.ox,oy:q.oy,dx:q.dx,dy:q.dy,at:t};b.steal(q.dx,q.dy);say('Poked loose!');return true}
+  return false}
 function tapBall(h0){ // nearest ball within the normal reach (SWNEAR of the resting hand): where the hand should go and which way it swipes
   let best=null,bd=1e9;const hx=S.x+h0.x,hy=S.y+h0.y;
   for(const b of dribbleBalls(S)){if(!b.live)continue;if(!b.any&&Math.hypot(b.x-hx,b.y-hy)>=SWNEAR)continue;const dx=b.x-S.x,dy=b.y-S.y,m=Math.hypot(dx,dy);if(m<bd){bd=m;best={x:dx,y:dy,m:m||1}}}
@@ -896,6 +905,7 @@ function setDef(on){
   else{S.hasBall=true;S.cool=0;S.last=t;S.lock=0;S.fx=S.cox;S.fy=S.coy;say('Offense')}
 }
 function defDown(e,p){
+  if(L&&Math.hypot(p.x-24,p.y-24)<=22){L=null;S.hl=null;return}S.trap=null;
   if(CHAR==='demigod'){const b=DASHB();if(Math.hypot(p.x-b.x,p.y-b.y)<=b.r+3){if(!dashGo(S,SH.x,SH.y)&&!(S.dcd>0)&&!S.dd&&(S.dj||swiping()))S.dq=t+.6;return}}
   const u=UB();
   if(Math.hypot(p.x-u.x,p.y-u.y)<=55){U={id:e.pointerId,sx:u.x,sy:u.y,x:p.x,y:p.y,t0:t,mv:0,locked:!!(S.rch||S.dj)};return}
@@ -920,7 +930,7 @@ function checkBlock(){if(SH.ph!=='fly'||!S.rch)return;const dur=SH.dur||.8;if(SH
 function defUpdate(dt){
   shUpdate(dt);checkBlock();
   if(S.q){if(t>(S.q.exp||1e9))S.q=null;else if(!swiping()&&!S.dj){S.dj={dx:S.q.dx,dy:S.q.dy,t:0};usePendBlock();S.q=null}} // waits out a swipe or the jump you're in
-  if(S.sq){if(t>S.sq.exp)S.sq=null;else if(!S.dj&&!swiping()){const q=S.sq;S.sq=null;S.swp={ox:q.ox,oy:q.oy,dx:q.dx,dy:q.dy,at:t};S.swCd=t+.2+SWIPE_EXTRA_CD} // swipe you tried in the air
+  if(S.sq){if(t>S.sq.exp)S.sq=null;else if(!S.dj&&!swiping()){const q=S.sq;S.sq=null;plant(S,q)} // swipe you tried in the air
   }
   if(S.dq){if(t>S.dq)S.dq=null;else if(!S.dj&&!swiping()){S.dq=null;dashGo(S,SH.x,SH.y)}} // DASH pressed mid-swipe/jump: goes the moment that ends
   if(S.dj&&S.dj.f==null){const M=S.mv||{x:0,y:0},along=(M.x*S.dj.dx+M.y*S.dj.dy)/.7; // jump size: momentum behind it = bigger, against it = smaller
@@ -938,7 +948,7 @@ function defUpdate(dt){
   if(U&&U.locked&&!S.dj&&!S.rch)U.locked=false;
   if(S.dcd>0)S.dcd-=dt;
   if(!(lmg>0)&&S.mv)S.mv.coast=true;
-  if(!dashMove(S,dt))defMove(S,dt,ux,uy,mg,lux,luy,lmg);
+  if(S.trap){S.vx=S.vy=0;S.tapGo=null;S.mv={x:0,y:0,coast:false};trapCheck(S)}else if(!dashMove(S,dt))defMove(S,dt,ux,uy,mg,lux,luy,lmg);
   if(S.dj){S.dj.t+=dt;S.vx=S.dj.dx*70*S.dj.f;S.vy=S.dj.dy*70*S.dj.f}
   S.x+=S.vx*dt;S.y+=S.vy*dt;
   if(S.dj&&S.dj.t>=.5){S.dj=null;S.vx=0;S.vy=0}
@@ -1145,21 +1155,23 @@ function bodyCollide(pS,pD){
     if(d<.001){dx=0;dy=1;d=1}
     if(leap&&!(o.k==='SH'?SH.jt>=0:!!(o.c&&o.c.dj))){over[o.k]=true;continue} // sail over a target who isn't jumping: no contact
     if(over[o.k]&&CHAR==='nogravity'){const p=Math.min(min-d,1.5);S.x+=dx/d*p;S.y+=dy/d*p;continue} // landed on top of them: slide off gently, no hit
-    if(S.jarc&&o.c){ // JUMP SPIN: flying through a defender doesn't stop or slow him. The defender is nudged slightly to the side (the side he's already on, relative to the line of the jump) and the jump carries on untouched
+    const br=!!(o.c&&o.c.trap);
+    if(DEFM&&S.trap&&o.k==='SH'){SH.x-=dx/d*(min-d);SH.y-=dy/d*(min-d);continue}
+    if(S.jarc&&o.c&&!br){ // JUMP SPIN: flying through a defender doesn't stop or slow him. The defender is nudged slightly to the side (the side he's already on, relative to the line of the jump) and the jump carries on untouched
       let tx=S.vx,ty=S.vy,tl=Math.hypot(tx,ty);if(tl<1){tx=S.jarc.dx;ty=S.jarc.dy;tl=Math.hypot(tx,ty)||1}
       tx/=tl;ty/=tl;const px=-ty,py=tx,sg=((o.x-S.x)*px+(o.y-S.y)*py)>=0?1:-1,push=Math.min(min-d,3)+.6;
       o.c.x=Math.max(14,Math.min(W-14,o.c.x+px*sg*push));o.c.y=Math.max(14,Math.min(H-14,o.c.y+py*sg*push));
       touching[o.k]=true;continue}
     const nx=dx/d,ny=dy/d,ov=min-d;
     // how far each one moved INTO the other this frame decides who gets stopped (static = 0)
-    const aS=Math.max(0,-((S.x-pS.x)*nx+(S.y-pS.y)*ny)),aO=o.c?Math.max(0,(o.x-o.px)*nx+(o.y-o.py)*ny):0,tot=aS+aO,fS=tot<.001?(o.c?.5:1):aS/tot,fO=1-fS;
+    const aS=Math.max(0,-((S.x-pS.x)*nx+(S.y-pS.y)*ny)),aO=o.c?Math.max(0,(o.x-o.px)*nx+(o.y-o.py)*ny):0,tot=aS+aO,fS=br?1:tot<.001?(o.c?.5:1):aS/tot,fO=1-fS;
     const P=o.c?.75*Math.max(0,RT.pow-(VS?VSDP:DEF_STR))/19:0,Pd=Math.min(P,.75*15/19),hold=1-P; // Pd = how hard the DEFENDER is pushed: tops out at what 80 gave // STRENGTH vs the defender's 5: equal = no advantage. hold = how much of the collision stop you still take; it applies to walking, dashes and jumps alike (all of them are blocked by this same push-out)
     S.x+=nx*ov*fS*hold;S.y+=ny*ov*fS*hold;if(o.c){const give=1-fS*(1-Pd);o.c.x-=nx*ov*give;o.c.y-=ny*ov*give}
     const vn=S.vx*nx+S.vy*ny;if(vn<0){S.vx-=vn*nx*hold;S.vy-=vn*ny*hold} // stopped, not shoved: lose the speed driving you into him
     if(o.c){const wn=(o.c.vx||0)*nx+(o.c.vy||0)*ny;if(wn>0){o.c.vx-=wn*nx;o.c.vy-=wn*ny}}
-    if(!touching[o.k]){touching[o.k]=true;if(o.c){const was=[S,o.c].map(c=>{const v=momOf(c);return{c,x:v.x,y:v.y}});swapMomentum(S,o.c,nx,ny,P,Pd);
+    if(!touching[o.k]){touching[o.k]=true;if(o.c){const was=[S,o.c].map(c=>{const v=momOf(c);return{c,x:v.x,y:v.y}});if(br)o.c.mv={x:nx*.7,y:ny*.7,coast:false};swapMomentum(S,o.c,nx,ny,P,Pd);
       for(const w of was){const v=momOf(w.c),k=Math.min(1,Math.hypot(v.x-w.x,v.y-w.y));if(k>.02)w.c.ez={k,at:t}}const m=momOf(o.c),l=Math.hypot(m.x,m.y);
-      if(l>.001)o.c.kb={x:m.x/l*l*KNOCK*(1+Pd),y:m.y/l*l*KNOCK*(1+Pd)}}}} // after the swap the defender is carried off the way HIS momentum now points, farther the more he has // momentum is passed once per contact
+      if(br){o.c.mv={x:0,y:0,coast:false};o.c.ez=null;const push=KNOCK*Pd*Math.hypot(was[0].x,was[0].y);o.c.kb=push>2?{x:-nx*push,y:-ny*push}:null}else if(l>.001)o.c.kb={x:m.x/l*l*KNOCK*(1+Pd),y:m.y/l*l*KNOCK*(1+Pd)}}}} // after the swap the defender is carried off the way HIS momentum now points, farther the more he has // momentum is passed once per contact
   S.x=Math.max(14,Math.min(W-14,S.x));S.y=Math.max(14,Math.min(H-14,S.y))}
 function loop(n){tpUpdate();if(VS){vsFrame(n);requestAnimationFrame(loop);return}const dt=Math.min(.05,(n-prev)/1000);prev=n;t+=dt;if(!MENU){if(CHAR!=='drew'){S.boost=0;S.bcd=0}if(CHAR!=='tuffbucket')S.pas=0;if(CHAR!=='drew'&&CHAR!=='tuffbucket'){S.fk=0;S.fcd=0}if(CHAR!=='demigod')S.spcd=0; // no abilities / passive on this character
     const pS={x:S.x,y:S.y},pD={x:DEF.x,y:DEF.y};update(dt);easeOff(S,pS);easeOff(DEF,pD);knock(dt);bodyCollide(pS,pD)}draw();requestAnimationFrame(loop)}
@@ -1210,7 +1222,8 @@ const cl=typeof structuredClone==='function'?structuredClone:o=>JSON.parse(JSON.
 let PL=[],cu=-1,cap=[],IN=[{},{}],RKn={},ring={},rbTo=null,rc=0,acked=0,acc=0,pv=0,HS={},RH={},me=0,opp='',mp='',oh=null,seed=0,hsT=0,room=null,gotIn=0,own='drew';
 const N={rtt:80,adv:0,sp:1,rbs:0,rbf:0,mx:0,des:null,hk:0,hs:null,et:0,run:0};
 const $=id=>document.getElementById(id),now=()=>performance.now(),inp=(i,f)=>IN[i][f]||EMP;
-function use(i){if(cu>=0){const p=PL[cu];p.L=L;p.R=R;p.FP=FP;p.U=U}cu=i;if(i<0){vwO=vhO=0;return}const p=PL[i];S=p.S;L=p.L;R=p.R;FP=p.FP;U=p.U;CHAR=p.ch;vwO=p.vw;vhO=p.vh;
+function fitTo(){const w=VW(),h=VH();sc=Math.min(w/W,h/H);ox=(w-W*sc)/2;oy=(h-H*sc)/2} // court scale of whoever's touches are being read
+function use(i){if(cu>=0){const p=PL[cu];p.L=L;p.R=R;p.FP=FP;p.U=U}cu=i;if(i<0){vwO=vhO=0;fitTo();return}const p=PL[i];S=p.S;L=p.L;R=p.R;FP=p.FP;U=p.U;CHAR=p.ch;vwO=p.vw;vhO=p.vh;fitTo();
   if(VS&&MM.off===i){const a=STATS[p.ch]||DSTATS;[RT.mid,RT.three,RT.pow,RT.hand]=a.slice(2);VSDP=(STATS[PL[1-i].ch]||DSTATS)[4]}} // online: the ball handler always plays with his own character's stats
 window.rnd=()=>{if(!VS)return Math.random();let a=MM.rng=(MM.rng+0x6D2B79F5)|0;a=Math.imul(a^a>>>15,a|1);a^=a+Math.imul(a^a>>>7,a|61);return((a^a>>>14)>>>0)/4294967296};
 function calcCO(){const F=fwd(),u=1-Math.min(1,S.cool/dcl()),e=u*u*(3-2*u),tx=F.x*S.depth*12-F.y*S.side*15,ty=F.y*S.depth*12+F.x*S.side*15,fx=S.fx===undefined?tx:S.fx,fy=S.fy===undefined?ty:S.fy;S.cox=fx+(tx-fx)*e;S.coy=fy+(ty-fy)*e} // draw() used to compute this; the sim needs it every frame
@@ -1219,8 +1232,9 @@ function snap(){use(-1);return cl({p:PL.map(q=>[q.S,q.L,q.R,q.FP,q.U]),D:DEF,t,m
 function load(s){s=cl(s);use(-1);PL.forEach((q,i)=>{[q.S,q.L,q.R,q.FP,q.U]=s.p[i]});for(const k in DEF)delete DEF[k];Object.assign(DEF,s.D);t=s.t;[MM.off,MM.rng,MM.sw,MM.over]=s.m;for(const k in touching)delete touching[k];Object.assign(touching,s.T)}
 // ---- one frame ----
 function applyEv(i,a){use(i);if(MM.off===i){const e={type:EV[a[0]],pointerId:a[1],lx:a[2],ly:a[3],preventDefault(){}};a[0]===0?onDown(e):a[0]===1?onMove(e):up2(e)}else dEv(a)}
+const inX=(x,y)=>Math.hypot(x-24,y-24)<=22;
 function dEv([k,id,x,y]){ // the defender's three sticks: MOVE (right wheel), HAND (left wheel), CONTEST (top-left stick), plus DASH for demigod; same rules as solo DEFENSE
-  if(k===0){if(CHAR==='demigod'){const b=DASHB();if(Math.hypot(x-b.x,y-b.y)<=b.r+3){const O=PL[MM.off].S;if(!dashGo(DEF,O.x,O.y)&&!(DEF.dcd>0)&&!DEF.dd&&(DEF.dj||swpPos()))DEF.dq=t+.6;return}}
+  if(k===0){if(L&&inX(x,y)){L=null;DEF.hl=null;return}DEF.trap=null;if(CHAR==='demigod'){const b=DASHB();if(Math.hypot(x-b.x,y-b.y)<=b.r+3){const O=PL[MM.off].S;if(!dashGo(DEF,O.x,O.y)&&!(DEF.dcd>0)&&!DEF.dd&&(DEF.dj||swpPos()))DEF.dq=t+.6;return}}
     const u=UB();
     if(Math.hypot(x-u.x,y-u.y)<=55){U={id,sx:u.x,sy:u.y,x,y,t0:t,mv:0,locked:!!(DEF.rch||DEF.dj)};return}
     const w=x<VW()/2?'L':'R',c=defBases()[w];if(Math.hypot(x-c.x,y-c.y)>70){const q=Math.min(VW()/W,VH()/H);DEF.tapGo={x:(x-(VW()-W*q)/2)/q,y:(y-(VH()-H*q)/2)/q,until:t+1};return}const o={id,sx:c.x,sy:c.y,px:x,py:y,mv:0,x,y,t0:t};if(w==='L')L=o;else R=o;return}
@@ -1236,7 +1250,7 @@ function dEv([k,id,x,y]){ // the defender's three sticks: MOVE (right wheel), HA
     const hp=rm>8?{x:DEF.hx||0,y:DEF.hy||0}:(DEF.hl||{x:DEF.hx||0,y:DEF.hy||0});
     let none=false;
     if(o.mv<12){none=true;if(k===2){const q=Math.min(VW()/W,VH()/H);DEF.tapGo={x:(o.px-(VW()-W*q)/2)/q,y:(o.py-(VH()-H*q)/2)/q,until:t+1}}}else if(rm<=8)none=true;
-    if(!none){if(!DEF.dj&&!swpPos())DEF.swp={ox:hp.x,oy:hp.y,dx:d.x,dy:d.y,at:t};else if(DEF.dj)DEF.sq={ox:hp.x,oy:hp.y,dx:d.x,dy:d.y,exp:t+.6}}
+    if(!none){if(!DEF.dj&&!swpPos())plant(DEF,{ox:hp.x,oy:hp.y,dx:d.x,dy:d.y});else if(DEF.dj)DEF.sq={ox:hp.x,oy:hp.y,dx:d.x,dy:d.y,exp:t+.6}}
     L=null;return}
   const rx=x-o.sx,ry=y-o.sy,rm=Math.hypot(rx,ry),drag=o.mv>=15&&rm>12,tap=o.mv<15&&t-o.t0<.25; // MOVE released: in the air = BLOCK hand that way (tap = along the jump)
   if(k===2&&(drag||tap)){if(DEF.dj&&!DEF.rch&&!DEF.dj.sw){const d=drag?{x:rx/rm,y:ry/rm}:{x:DEF.dj.dx,y:DEF.dj.dy};DEF.dj.sw=true;DEF.rch={x:d.x*HM,y:d.y*HM,at:t}}
@@ -1252,7 +1266,7 @@ function dBlock(){const f=S.fl;if(!f||f.k!=='shot'||f.dunk||f.done||f.blk||!DEF.
 function dUpd(dt){ // one frame of the person on defense (called with the defender's sticks active)
   const sw=!!swpPos();if(DEF.swp&&!sw)DEF.swp=null;if(DEF.rch&&t-DEF.rch.at>.43)DEF.rch=null;
   if(DEF.q){if(t>(DEF.q.exp||1e9))DEF.q=null;else if(!sw&&!DEF.dj){DEF.dj={dx:DEF.q.dx,dy:DEF.q.dy,t:0};dPB();DEF.q=null}}
-  if(DEF.sq){if(t>DEF.sq.exp)DEF.sq=null;else if(!DEF.dj&&!sw){const q=DEF.sq;DEF.sq=null;DEF.swp={ox:q.ox,oy:q.oy,dx:q.dx,dy:q.dy,at:t}}}
+  if(DEF.sq){if(t>DEF.sq.exp)DEF.sq=null;else if(!DEF.dj&&!sw){const q=DEF.sq;DEF.sq=null;plant(DEF,q)}}
   if(DEF.dq){if(t>DEF.dq)DEF.dq=null;else if(!DEF.dj&&!sw){DEF.dq=null;const O=PL[MM.off].S;dashGo(DEF,O.x,O.y)}} // DASH pressed mid-swipe/jump: goes the moment that ends
   if(DEF.dj&&DEF.dj.f==null){const M=DEF.mv||{x:0,y:0},along=(M.x*DEF.dj.dx+M.y*DEF.dj.dy)/.7;DEF.dj.f=Math.max(.3,Math.min(1,.65+.35*along))} // momentum behind the jump = bigger, against = smaller
   let ux=0,uy=0,mg=0,lx=0,ly=0,lm=0;
@@ -1265,7 +1279,7 @@ function dUpd(dt){ // one frame of the person on defense (called with the defend
   if(U&&U.locked&&!DEF.dj&&!DEF.rch)U.locked=false; // still holding CONTEST from the air: the hand + momentum work the moment you land
   if(DEF.dcd>0)DEF.dcd-=dt;
   if(!(lm>0)&&DEF.mv)DEF.mv.coast=true;
-  if(!dashMove(DEF,dt))defMove(DEF,dt,ux,uy,mg,lx,ly,lm);
+  if(DEF.trap){DEF.vx=DEF.vy=0;DEF.tapGo=null;DEF.mv={x:0,y:0,coast:false}}else if(!dashMove(DEF,dt))defMove(DEF,dt,ux,uy,mg,lx,ly,lm);
   if(DEF.dj){DEF.dj.t+=dt;DEF.vx=DEF.dj.dx*70*DEF.dj.f;DEF.vy=DEF.dj.dy*70*DEF.dj.f}
   DEF.x=Math.max(14,Math.min(346,DEF.x+DEF.vx*dt));DEF.y=Math.max(14,Math.min(626,DEF.y+DEF.vy*dt));
   if(DEF.dj&&DEF.dj.t>=.5){DEF.dj=null;DEF.vx=0;DEF.vy=0}
@@ -1286,7 +1300,8 @@ function stepF(){
     use(d);dUpd(dt);
     use(o);
     if(CHAR!=='drew'){S.boost=0;S.bcd=0}if(CHAR!=='tuffbucket')S.pas=0;if(CHAR!=='drew'&&CHAR!=='tuffbucket'){S.fk=0;S.fcd=0}if(CHAR!=='demigod')S.spcd=0;
-    const pS={x:S.x,y:S.y};update(dt);easeOff(S,pS);easeOff(DEF,pD);knock(dt);bodyCollide(pS,pD);calcCO();dBlock();
+    const pS={x:S.x,y:S.y};update(dt);easeOff(S,pS);easeOff(DEF,pD);knock(dt);bodyCollide(pS,pD);calcCO();dBlock();if(trapCheck(DEF))MM.sw=MM.sw||t+.7;
+    if(S.cool<=0)S.cm=dcl();else S.cm=Math.max(S.cm,S.cool); // set by the sim, not by drawing: each phone draws at different moments
     const sp=swpPos();if(sp&&swipeAt(sp.x,sp.y,sp.dx,sp.dy,'none')==='player'){DEF.swp=null;MM.sw=MM.sw||t+.7}
     if(S.fl&&S.fl.done&&!MM.sw)MM.sw=t+.5;
     if(MM.sw&&t>=MM.sw)swap();
@@ -1377,21 +1392,21 @@ function p2pJoin(code){
     }
     function asHost(){
       if(left)return;
-      ST('v7 · contacting matchmaking server…');peer=new Peer(hostId,CFG);
-      peer.on('open',id=>{myId=id;ST('v7 · you are the HOST of “'+code+'”. Waiting for opponent to join the same code…');ok()});
-      peer.on('connection',c=>{ST('v7 · opponent found, connecting…');if(conn&&conn.open){c.on('open',()=>c.close());return}wire(c);c.on('open',()=>ST('v7 · opponent connected! starting…'))});
+      ST('v11 · contacting matchmaking server…');peer=new Peer(hostId,CFG);
+      peer.on('open',id=>{myId=id;ST('v11 · you are the HOST of “'+code+'”. Waiting for opponent to join the same code…');ok()});
+      peer.on('connection',c=>{ST('v11 · opponent found, connecting…');if(conn&&conn.open){c.on('open',()=>c.close());return}wire(c);c.on('open',()=>ST('v11 · opponent connected! starting…'))});
       peer.on('error',e=>{
         if(e.type==='unavailable-id'){try{peer.destroy()}catch(_){}asGuest()}
-        else{ST('v7 · host error: '+(e.type||e));bad(e)}});
+        else{ST('v11 · host error: '+(e.type||e));bad(e)}});
     }
     function asGuest(){
       if(left)return;
-      ST('v7 · room exists, joining as guest…');peer=new Peer(undefined,CFG);
-      peer.on('open',id=>{myId=id;const c=peer.connect(hostId,{serialization:'json',reliable:false});wire(c);c.on('open',()=>ST('v7 · connected to host! starting…'));setTimeout(()=>{if(!left&&!c.open)ST('Couldn’t reach the host. Try the same Wi-Fi, or cancel and use a new code.')},12000);ST('v7 · connecting to host…');ok()});
+      ST('v11 · room exists, joining as guest…');peer=new Peer(undefined,CFG);
+      peer.on('open',id=>{myId=id;const c=peer.connect(hostId,{serialization:'json',reliable:false});wire(c);c.on('open',()=>ST('v11 · connected to host! starting…'));setTimeout(()=>{if(!left&&!c.open)ST('Couldn’t reach the host. Try the same Wi-Fi, or cancel and use a new code.')},12000);ST('v11 · connecting to host…');ok()});
       peer.on('error',e=>{
         if(e.type==='peer-unavailable'&&tries++<5&&!left){ // stale host id: wait, then try to become the host
           try{peer.destroy()}catch(_){}setTimeout(asHost,1500)}
-        else{ST('v7 · guest error: '+(e.type||e));bad(e)}});
+        else{ST('v11 · guest error: '+(e.type||e));bad(e)}});
     }
     pendR=R;
     asHost();
@@ -1419,7 +1434,7 @@ function tryStart(){if(N.run||!oh||!mp||!opp||typeof oh!=='object')return;
 window.vsFrame=n=>{const dm=Math.min(100,n-pv);pv=n;
   if(N.run&&MM){acc+=dm*N.sp;let c=0;while(acc>=FM&&c<6){if(!tick())break;acc-=FM;c++}if(acc>FM*4)acc=FM*4}
   if(MM)vsDraw()};
-function vsDraw(){const o=MM.off,mine=me===o;use(o);vwO=vhO=0;const a=L,b=R,c=FP,ch=CHAR;if(!mine){L=R=FP=null;CHAR='x'}
+function vsDraw(){const o=MM.off,mine=me===o;use(o);vwO=vhO=0;fitTo();const a=L,b=R,c=FP,ch=CHAR;if(!mine){L=R=FP=null;CHAR='x'}
   window.noHud=!mine;draw();window.noHud=false;L=a;R=b;FP=c;CHAR=ch;use(-1);vsOv(mine)}
 function vsOv(mine){const w=VW(),h=VH(),X=x=>ox+x*sc,Y=y=>oy+y*sc;g.setTransform(dpr,0,0,dpr,0,0);g.textAlign='center';
   if(!mine){const p=PL[me],B=defBases();for(const k of['L','R']){const c=B[k],rr=k==='R'?62:45,s=k==='L'?p.L:p.R;
@@ -1446,9 +1461,11 @@ function vsOv(mine){const w=VW(),h=VH(),X=x=>ox+x*sc,Y=y=>oy+y*sc;g.setTransform
   g.font='bold 13px system-ui,sans-serif';g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=3;
   const hd=(mine?'OFFENSE':'DEFENSE')+'   YOU '+PL[me].S.makes+' – '+PL[1-me].S.makes+' OPP';g.strokeText(hd,w/2,54);g.fillText(hd,w/2,54);
   g.font='10px system-ui,sans-serif';g.fillStyle=N.des!==null?'#ff6b6b':'rgba(255,255,255,.65)';
-  g.fillText(N.des!==null?'DESYNC at frame '+N.des:'v7 · ping '+Math.round(N.rtt)+' ms'+' · rewinds '+(N.rs||0),w/2,h-6);
+  g.fillText(N.des!==null?'DESYNC at frame '+N.des:'v11 · ping '+Math.round(N.rtt)+' ms'+' · rewinds '+(N.rs||0),w/2,h-6);
   const note=N.syncT&&now()-N.syncT<1500?'RE-SYNCED':MM.f-rc>MAXP?'WAITING FOR OPPONENT…':'';
   if(note){g.font='bold 16px system-ui,sans-serif';g.fillStyle='#ffd84d';g.strokeText(note,w/2,80);g.fillText(note,w/2,80)}
+  const tr=DEF.trap;if(tr){const q=Math.min(w/W,h/H),X=(w-W*q)/2+(DEF.x+tr.ox)*q,Y=(h-H*q)/2+(DEF.y+tr.oy)*q;g.strokeStyle='#ffd84d';g.lineWidth=3;g.beginPath();g.arc(X,Y,(HR+8)*q,0,7);g.stroke()}
+  if(MM.off!==me&&PL[me].L&&PL[me].L.mv>=12){g.fillStyle='rgba(0,0,0,.65)';g.beginPath();g.arc(24,24,16,0,7);g.fill();g.fillStyle='#fff';g.font='bold 18px system-ui,sans-serif';g.fillText('✕',24,30)}
   if(MM.over>=0){g.fillStyle='rgba(0,0,0,.6)';g.fillRect(0,h/2-40,w,80);g.font='bold 26px system-ui,sans-serif';g.fillStyle=MM.over===me?'#6bff8a':'#ff6b6b';g.fillText(MM.over===me?'YOU WIN':'YOU LOSE',w/2,h/2+9)}}
 // ---- lobby UI ----
 function ui(){
